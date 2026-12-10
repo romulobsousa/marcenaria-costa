@@ -37,6 +37,74 @@ window.gerarPDF = (function () {
 
   function limpaTel(t) { return String(t || '').replace(/\D/g, ''); }
 
+  /* ---------------------------------------------------------------
+     As fotos liberadas de um móvel, desenhadas abaixo dele.
+
+     As imagens chegam prontas em opcoes.imagens (caminho → dados),
+     carregadas por quem chamou: este gerador é síncrono e desenha
+     ponto a ponto, então não há como ele mesmo ir buscar na rede.
+     Foto que não esteja no mapa é simplesmente pulada.
+     --------------------------------------------------------------- */
+  function desenhaFotos(doc, fotos, imagens, x, y, largura, nome) {
+    var POR_LINHA = 3;
+    var VAO       = 8;
+    var lado = (largura - VAO * (POR_LINHA - 1)) / POR_LINHA;
+
+    var prontas = fotos.filter(function (f) { return imagens[f.caminho]; });
+    if (!prontas.length) return y;
+
+    /* Uma altura só para todas as casas da grade.
+
+       Sem isso, foto em pé e foto deitada no mesmo móvel ficam
+       penduradas em alturas diferentes e a página vira um remendo. Com
+       a altura única, a foto entra inteira na casa e centralizada:
+       nada é cortado, e a sobra lê como moldura em vez de buraco.
+
+       O teto é o quadrado — uma foto em pé não estica a grade além
+       disso, senão um móvel sozinho come a página toda. */
+    var alturaCasa = 0;
+    prontas.forEach(function (f) {
+      var img = imagens[f.caminho];
+      alturaCasa = Math.max(alturaCasa, Math.min(lado, lado * img.altura / img.largura));
+    });
+
+    for (var k = 0; k < prontas.length; k += POR_LINHA) {
+      if (y + alturaCasa > A - 110) {
+        doc.addPage();
+        y = M + 20;
+        /* o resto das fotos cai numa página onde o nome do móvel não
+           está mais: sem esta linha, o cliente vira a folha e encontra
+           fotos soltas sem saber de que móvel são */
+        if (nome) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(TINTA_3[0], TINTA_3[1], TINTA_3[2]);
+          doc.text(String(nome).toUpperCase() + '  ·  CONTINUAÇÃO', x, y);
+          y += 14;
+        }
+      }
+
+      prontas.slice(k, k + POR_LINHA).forEach(function (f, c) {
+        var img = imagens[f.caminho];
+        var escala = Math.min(lado / img.largura, alturaCasa / img.altura);
+        var w = img.largura * escala;
+        var h = img.altura * escala;
+        var px = x + c * (lado + VAO) + (lado - w) / 2;
+        var py = y + (alturaCasa - h) / 2;
+        try {
+          doc.addImage(img.dados, 'JPEG', px, py, w, h);
+          doc.setDrawColor(LINHA[0], LINHA[1], LINHA[2]);
+          doc.setLineWidth(0.4);
+          doc.rect(px, py, w, h);
+        } catch (e) { /* uma foto ruim não derruba o orçamento */ }
+      });
+
+      y += alturaCasa + VAO;
+    }
+
+    return y;
+  }
+
   /* o cliente lê este PDF: telefone sai escrito como se fala */
   function telBonito(t) {
     var n = limpaTel(t);
@@ -53,6 +121,9 @@ window.gerarPDF = (function () {
 
     var doc = new jsPDFctor({ unit: 'pt', format: 'a4', compress: true });
     var y = 0;
+    /* fotos já carregadas, por caminho. Sem elas o PDF sai igual ao de
+       antes — só texto e valores. */
+    var imagens = opcoes.imagens || {};
 
     /* ---------------- cabeçalho ---------------- */
     /* A logomarca vem embutida em logo-dados.js. Se por algum motivo ela
@@ -209,6 +280,17 @@ window.gerarPDF = (function () {
           y += 11;
         });
         y += 2;
+      }
+
+      /* as fotos pegam a largura inteira da página, não só a coluna da
+         descrição: render de cozinha apertado em 3 cm não vende nada */
+      var fotos = (window.Fotos && window.Fotos.liberadas)
+        ? window.Fotos.liberadas(it)
+        : (Array.isArray(it.fotos) ? it.fotos.filter(function (f) {
+            return f && f.mostrar && f.caminho;
+          }) : []);
+      if (fotos.length) {
+        y = desenhaFotos(doc, fotos, imagens, M, y + 4, L - 2 * M, it.descricao);
       }
 
       y += 8;

@@ -244,6 +244,121 @@
     App.ir('editor');
   }
 
+  /* ---------------- fotos de cada móvel ----------------
+     Cada móvel tem a sua faixa de fotos: o render da cozinha fica na
+     cozinha, a foto do lugar fica no móvel que vai ali. E cada foto
+     tem a sua chave: nasce só sua, e é um toque para liberar.
+
+     Quem esconde do cliente a foto não liberada é o banco, na função
+     do link — não esta tela. Veja o banco-link.sql. */
+  function faixaDeFotos(it, i) {
+    var F = window.Fotos;
+    var fotos = F.doMovel(it);
+    var cheio = fotos.length >= F.POR_MOVEL;
+
+    var cabeca = '<div class="fotos__topo">' +
+      '<span class="campo__rot">Fotos deste móvel' +
+        (fotos.length ? ' <i>' + fotos.length + ' de ' + F.POR_MOVEL + '</i>' : '') +
+      '</span>' +
+      (cheio
+        ? '<span class="fotos__cheio">no limite de ' + F.POR_MOVEL + '</span>'
+        : '<label class="btn btn--pequeno fotos__pegar">+ Fotos' +
+          '<input type="file" hidden multiple accept="image/*" data-add-foto="' + i + '"></label>') +
+      '</div>';
+
+    if (!fotos.length) {
+      return '<div class="fotos">' + cabeca +
+        '<p class="fotos__vazio">Serve foto de referência, foto do lugar ou o render do ' +
+        'projeto. Toda foto entra como <strong>só eu vejo</strong> — liberar para o ' +
+        'cliente é um toque, uma por uma.</p></div>';
+    }
+
+    return '<div class="fotos">' + cabeca + '<div class="fotos__grade">' +
+      fotos.map(function (f, j) {
+        var end = esc(F.url(f.caminho));
+        return '<figure class="foto' + (f.mostrar ? ' foto--vai' : '') + '">' +
+          '<a class="foto__ver" href="' + end + '" target="_blank" rel="noopener" ' +
+            'title="Abrir a foto em tamanho grande">' +
+            '<img src="' + end + '" alt="" loading="lazy" decoding="async">' +
+          '</a>' +
+          '<button class="foto__fora" type="button" data-tira-foto="' + i + ':' + j +
+            '" aria-label="Remover esta foto">✕</button>' +
+          '<button class="foto__chave" type="button" data-vira-foto="' + i + ':' + j +
+            '" aria-pressed="' + (f.mostrar ? 'true' : 'false') + '">' +
+            (f.mostrar ? 'Cliente vê' : 'Só eu vejo') + '</button>' +
+        '</figure>';
+      }).join('') + '</div></div>';
+  }
+
+  /* a lista de móveis pode ser remexida enquanto a foto sobe, e o
+     salvar troca o 'atual' por uma cópia nova vinda do banco: por isso
+     a foto volta pelo id do móvel, não pela posição dele na lista */
+  function movelPeloId(id) {
+    for (var k = 0; k < atual.itens.length; k++) {
+      if (atual.itens[k].id === id) return atual.itens[k];
+    }
+    return null;
+  }
+
+  function anexarFotos(i, arquivos) {
+    var F = window.Fotos;
+    var it = atual.itens[i];
+    if (!it) return;
+
+    if (!it.id) { it.id = idDeItem(); }
+    var idDoMovel = it.id;
+
+    var cabe = F.POR_MOVEL - F.doMovel(it).length;
+    if (cabe <= 0) {
+      App.avisar('Este móvel já está com ' + F.POR_MOVEL + ' fotos.', 'erro');
+      return;
+    }
+    if (arquivos.length > cabe) {
+      App.avisar('Cabem ' + cabe + ' foto(s) aqui; o resto ficou de fora.', 'erro');
+      arquivos = arquivos.slice(0, cabe);
+    }
+
+    /* Subir uma por vez, em fila: são fotos de celular e a conexão da
+       obra não é boa. Em paralelo, uma falha derrubaria as outras. */
+    App.carregando(true);
+    var subiram = 0;
+
+    garantirSalvo()
+      .then(function (o) {
+        return arquivos.reduce(function (fila, arq) {
+          return fila.then(function () {
+            return F.subir(o.id, arq).then(function (foto) {
+              var movel = movelPeloId(idDoMovel);
+              if (!movel) return;                 // o móvel foi removido no meio
+              if (!Array.isArray(movel.fotos)) movel.fotos = [];
+              movel.fotos.push(foto);
+              subiram++;
+            });
+          });
+        }, Promise.resolve());
+      })
+      /* Salvar na hora, e não esperar o botão: o arquivo já está na
+         guarda. Se o orçamento não fosse salvo agora, fechar a aba
+         deixaria a foto subida e esquecida, fora do orçamento. */
+      .then(function () {
+        if (!subiram) return null;
+        App.sujo = true;
+        return salvar();
+      })
+      .then(function () {
+        App.carregando(false);
+        pintarItens();
+        if (subiram) {
+          App.avisar(subiram > 1 ? subiram + ' fotos anexadas' : 'Foto anexada');
+        }
+      })
+      .catch(function (e) {
+        App.carregando(false);
+        pintarItens();
+        if (e && e.message !== 'sem cliente') App.avisar(App.textoErro(e), 'erro');
+      });
+  }
+
   function pintarItens() {
     var alvo = $('#itens');
     $('#itens-vazio').hidden = atual.itens.length > 0;
@@ -272,7 +387,7 @@
           '<div class="com-prefixo"><span>R$</span>' +
           '<input type="number" data-c="valor" min="0" step="0.01" value="' + (Number(it.valor) || 0) + '"></div></label>' +
           '<div class="item__soma">' + dinheiro(soma) + '</div>' +
-        '</div>' + descompasso(it) + '</div>';
+        '</div>' + descompasso(it) + faixaDeFotos(it, i) + '</div>';
     }).join('');
 
     $$('[data-c]', alvo).forEach(function (campo) {
@@ -310,6 +425,36 @@
         var fora = atual.itens.splice(+b.dataset.remover, 1)[0];
         if (fora && fora.id) delete conta.custos[fora.id];
         sujar(); pintarItens(); recalcular();
+      });
+    });
+
+    /* ---- fotos ---- */
+    $$('[data-add-foto]', alvo).forEach(function (campo) {
+      campo.addEventListener('change', function () {
+        var escolhidas = Array.prototype.slice.call(campo.files || []);
+        campo.value = '';                       // poder escolher o mesmo arquivo de novo
+        if (escolhidas.length) anexarFotos(+campo.dataset.addFoto, escolhidas);
+      });
+    });
+
+    $$('[data-vira-foto]', alvo).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var onde = b.dataset.viraFoto.split(':');
+        var foto = window.Fotos.doMovel(atual.itens[+onde[0]])[+onde[1]];
+        if (!foto) return;
+        foto.mostrar = !foto.mostrar;
+        sujar(); pintarItens();
+      });
+    });
+
+    $$('[data-tira-foto]', alvo).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var onde = b.dataset.tiraFoto.split(':');
+        var movel = atual.itens[+onde[0]];
+        if (!movel || !Array.isArray(movel.fotos)) return;
+        var fora = movel.fotos.splice(+onde[1], 1)[0];
+        sujar(); pintarItens();
+        if (fora) window.Fotos.apagar(fora.caminho);   // o arquivo também vai
       });
     });
 
@@ -622,14 +767,20 @@
     return Promise.resolve(atual);
   }
 
+  /* As fotos liberadas precisam estar carregadas ANTES de desenhar: o
+     gerador do PDF é síncrono de propósito, e imagem vem da rede. */
   $('#btn-pdf').addEventListener('click', function () {
     garantirSalvo().then(function (o) {
-      try {
-        App.avisar('PDF gerado: ' + window.gerarPDF(o).nome);
+      App.carregando(true);
+      return window.Fotos.paraPDF(o).then(function (imagens) {
+        App.carregando(false);
+        App.avisar('PDF gerado: ' + window.gerarPDF(o, { imagens: imagens }).nome);
         App.registrar('orcamento_pdf', rotulo(o), '', o.id);
-      }
-      catch (e) { App.avisar(e.message, 'erro'); }
-    }).catch(function () {});
+      });
+    }).catch(function (e) {
+      App.carregando(false);
+      if (e && e.message && e.message !== 'sem cliente') App.avisar(e.message, 'erro');
+    });
   });
 
   /* Anexar arquivo por link do WhatsApp não existe — o wa.me só leva texto.
@@ -740,13 +891,18 @@
       var tel = String(o.cliente_telefone || '').replace(/\D/g, '');
       if (!tel) { App.avisar('Coloque o WhatsApp do cliente para enviar.', 'erro'); $('#c-telefone').focus(); return; }
 
-      var pdf;
-      try { pdf = window.gerarPDF(o, { retornarBlob: true }); }
-      catch (e) { App.avisar(e.message, 'erro'); return; }
+      App.carregando(true);
+      return window.Fotos.paraPDF(o).then(function (imagens) {
+        App.carregando(false);
 
-      App.registrar('orcamento_whatsapp', rotulo(o), 'para ' + (o.cliente_telefone || ''), o.id);
-      enviarWhatsApp(o, pdf);
-    }).catch(function () {});
+        var pdf;
+        try { pdf = window.gerarPDF(o, { retornarBlob: true, imagens: imagens }); }
+        catch (e) { App.avisar(e.message, 'erro'); return; }
+
+        App.registrar('orcamento_whatsapp', rotulo(o), 'para ' + (o.cliente_telefone || ''), o.id);
+        enviarWhatsApp(o, pdf);
+      });
+    }).catch(function () { App.carregando(false); });
   });
 
   document.addEventListener('keydown', function (e) {

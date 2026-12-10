@@ -62,6 +62,25 @@ h2.secao{font-family:Inter,sans-serif;font-size:.72rem;font-weight:600;letter-sp
 .movel__calc{color:var(--ink-3);font-size:.85rem;font-variant-numeric:tabular-nums}
 .movel__total{font-size:1.08rem;font-weight:600;font-variant-numeric:tabular-nums}
 
+/* fotos do móvel: uma por linha quando é só uma, duas a duas quando são
+   mais — no celular a foto grande é o que vende */
+.fotos{display:grid;gap:8px;margin-top:12px}
+.fotos--varias{grid-template-columns:1fr 1fr}
+.fotos button{padding:0;border:0;background:none;cursor:zoom-in;border-radius:10px;overflow:hidden;display:block}
+.fotos img{display:block;width:100%;height:auto;background:var(--surface-2)}
+.fotos--varias img{aspect-ratio:4/3;object-fit:cover}
+.fotos__dica{color:var(--ink-3);font-size:.78rem;margin:8px 0 0}
+
+/* ampliar a foto */
+.lupa{position:fixed;inset:0;z-index:50;display:none;background:rgba(10,8,5,.93);
+  padding:16px;place-items:center}
+.lupa[data-on]{display:grid}
+.lupa img{max-width:100%;max-height:86vh;width:auto;height:auto;border-radius:8px}
+.lupa__legenda{position:absolute;left:0;right:0;bottom:62px;text-align:center;color:#f4efe3;
+  font-size:.88rem;padding:0 20px}
+.lupa__fechar{position:absolute;top:14px;right:14px;width:40px;height:40px;border:0;
+  border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.1rem;cursor:pointer}
+
 .somas{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 17px;margin:20px 0 26px}
 .soma{display:flex;justify-content:space-between;gap:12px;color:var(--ink-2);font-size:.93rem;
   padding:4px 0;font-variant-numeric:tabular-nums}
@@ -167,6 +186,71 @@ h2.secao{font-family:Inter,sans-serif;font-size:.72rem;font-weight:600;letter-sp
     }
   });
 
+  /* As fotos que chegam aqui são só as que a marcenaria liberou: quem
+     filtra é o banco, na função orcamento_por_link. O caminho de uma
+     foto não liberada nem sai de lá, então não há nada a esconder
+     nesta página. */
+  function urlFoto(caminho) {
+    return CFG.SUPABASE_URL + '/storage/v1/object/public/fotos/' + caminho;
+  }
+
+  function fotosDoMovel(it) {
+    var fotos = (Array.isArray(it.fotos) ? it.fotos : []).filter(function (f) {
+      return f && f.caminho;
+    });
+    if (!fotos.length) return '';
+
+    return '<div class="fotos' + (fotos.length > 1 ? ' fotos--varias' : '') + '">' +
+      fotos.map(function (f) {
+        var end = esc(urlFoto(f.caminho));
+        var leg = esc(f.legenda || '');
+        /* largura e altura evitam o pulo da página enquanto a foto baixa */
+        var medida = (f.largura && f.altura)
+          ? ' width="' + Number(f.largura) + '" height="' + Number(f.altura) + '"' : '';
+        return '<button type="button" data-lupa="' + end + '" data-legenda="' + leg + '" ' +
+          'aria-label="Ampliar' + (leg ? ' — ' + leg : ' a foto') + '">' +
+          '<img src="' + end + '" alt="' + leg + '" loading="lazy" decoding="async"' + medida + '>' +
+          '</button>';
+      }).join('') +
+    '</div>' +
+    '<p class="fotos__dica">' +
+      (fotos.length > 1 ? 'Toque nas fotos para ampliar' : 'Toque na foto para ampliar') +
+    '</p>';
+  }
+
+  /* ---- ampliar a foto ---- */
+  var lupa = null;
+
+  function abrirLupa(endereco, legenda) {
+    if (!lupa) {
+      lupa = document.createElement('div');
+      lupa.className = 'lupa';
+      lupa.innerHTML = '<button class="lupa__fechar" type="button" aria-label="Fechar">✕</button>' +
+        '<img alt=""><p class="lupa__legenda"></p>';
+      lupa.addEventListener('click', fecharLupa);
+      document.body.appendChild(lupa);
+    }
+    lupa.querySelector('img').src = endereco;
+    lupa.querySelector('.lupa__legenda').textContent = legenda || '';
+    lupa.setAttribute('data-on', '');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function fecharLupa() {
+    if (!lupa) return;
+    lupa.removeAttribute('data-on');
+    lupa.querySelector('img').src = '';
+    document.body.style.overflow = '';
+  }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-lupa]') : null;
+    if (b) abrirLupa(b.dataset.lupa, b.dataset.legenda);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') fecharLupa();
+  });
+
   function montar(o) {
     var num = String(o.numero || 0).padStart(3, '0');
     document.title = 'Orçamento ' + num + ' · ' + (emp.nome || 'Marcenaria');
@@ -213,6 +297,7 @@ h2.secao{font-family:Inter,sans-serif;font-size:.72rem;font-weight:600;letter-sp
       return '<article class="movel">' +
         '<h3 class="movel__nome">' + esc(it.descricao || 'Item') + '</h3>' +
         (it.detalhes ? '<p class="movel__det">' + esc(it.detalhes) + '</p>' : '') +
+        fotosDoMovel(it) +
         '<div class="movel__conta">' +
           '<span class="movel__calc">' + qtd + ' × ' + dinheiro(val) + '</span>' +
           '<strong class="movel__total">' + dinheiro(qtd * val) + '</strong>' +

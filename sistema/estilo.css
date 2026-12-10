@@ -243,6 +243,43 @@ input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: .7; }
 .marcar input { width: 16px; height: 16px; margin-top: 2px; flex: none; accent-color: var(--latao); }
 .marcar span { font-size: .82rem; color: var(--ink-2); line-height: 1.35; }
 .marcar i { display: block; font-style: normal; font-size: .74rem; color: var(--ink-3); }
+
+/* ---------- fotos de cada móvel ---------- */
+.fotos { margin-top: 12px; padding-top: 11px; border-top: 1px dashed var(--line); }
+.fotos__topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.fotos__topo .campo__rot { margin: 0; }
+.fotos__topo .campo__rot i { font-style: normal; color: var(--ink-3); font-weight: 400; }
+.fotos__pegar { cursor: pointer; flex: none; }
+.fotos__cheio { font-size: .74rem; color: var(--ink-3); }
+.fotos__vazio { font-size: .8rem; color: var(--ink-3); margin: 0; line-height: 1.45; }
+.fotos__vazio strong { color: var(--ink-2); font-weight: 600; }
+
+.fotos__grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 9px; }
+
+.foto { position: relative; margin: 0; }
+.foto__ver { display: block; border-radius: 9px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-2); }
+.foto__ver img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+
+/* fora do ar para o cliente: a foto fica apagada, para a diferença
+   aparecer de longe, sem precisar ler o rótulo */
+.foto:not(.foto--vai) .foto__ver { opacity: .55; }
+.foto--vai .foto__ver { border-color: var(--bom); box-shadow: 0 0 0 2px var(--bom-bg); }
+
+.foto__chave {
+  display: block; width: 100%; margin-top: 5px; padding: 4px 6px;
+  font: inherit; font-size: .7rem; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface-2); color: var(--ink-3);
+}
+.foto__chave[aria-pressed="true"] { background: var(--bom-bg); color: var(--bom); border-color: transparent; }
+
+.foto__fora {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px;
+  display: grid; place-items: center; cursor: pointer;
+  font-size: .72rem; line-height: 1; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 72%, transparent); color: #fff;
+}
+.foto__fora:hover { background: var(--grave); }
 .salvo { font-size: .78rem; color: var(--ink-3); margin: 12px 0 12px; text-align: center; min-height: 1.2em; }
 
 /* ---------- feedback ---------- */
